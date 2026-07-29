@@ -1,0 +1,187 @@
+local P, TS, CG = game:GetService("Players"), game:GetService("TweenService"), game:GetService("CoreGui")
+local LP = P.LocalPlayer
+local Mouse = LP:GetMouse()
+local runR, runS = false, false
+
+-- ฟังก์ชันหาตำแหน่งหัวศัตรูที่ใกล้ที่สุด
+local function getHead()
+    local target, dist = nil, math.huge
+    local myChar = LP.Character
+    local myPos = myChar and myChar:FindFirstChild("HumanoidRootPart") and myChar.HumanoidRootPart.Position
+    if not myPos then return end
+    
+    for _, v in ipairs(P:GetPlayers()) do
+        if v ~= LP and v.Character and v.Character:FindFirstChild("Head") and v.Character:FindFirstChildOfClass("Humanoid") then
+            if v.Character.Humanoid.Health > 0 then
+                local d = (v.Character.Head.Position - myPos).Magnitude
+                if d < dist then 
+                    dist = d
+                    target = v.Character.Head.Position 
+                end
+            end
+        end
+    end
+    return target
+end
+
+-- ฟังก์ชันสำหรับตรวจสอบว่าเป็นปืน Revolver หรือไม่ (รองรับทั้ง Revolver และ ปืนลูกโม่)
+local function isRevolver(item)
+    return item and item:IsA("Tool") and (item.Name == "Revolver" or item.Name == "ปืนลูกโม่")
+end
+
+-- ฟังก์ชันรีโหลดกระสุน
+local function instantReload(gun)
+    if not gun then return end
+    local ev = gun:FindFirstChild("ReloadEvent")
+    local cfg = gun:FindFirstChild("Configuration")
+    
+    if ev then 
+        pcall(function() ev:FireServer() end) 
+    end
+    
+    if cfg then
+        task.delay(0.001, function()
+            if cfg:FindFirstChild("CurrentAmmo") and cfg:FindFirstChild("MaxAmmo") then
+                cfg.CurrentAmmo.Value = cfg.MaxAmmo.Value
+            end
+        end)
+    end
+end
+
+-- ลูปทำงานปุ่มรีโหลด
+local function loopR()
+    task.spawn(function()
+        while runR do
+            local char = LP.Character
+            if char then
+                local bp = LP:FindFirstChild("Backpack")
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if bp and hum then
+                    for slot = 1, 10 do
+                        if not runR then break end
+                        local items = bp:GetChildren()
+                        local item = items[slot]
+                        if isRevolver(item) then
+                            item.Parent = char
+                            local anim = hum:FindFirstChildOfClass("Animator")
+                            if anim then
+                                for _, t in ipairs(anim:GetPlayingAnimationTracks()) do t:Stop(0) end
+                            end
+                            
+                            instantReload(item)
+                            
+                            local ev = item:FindFirstChild("ShootEvent")
+                            if ev then
+                                local pos = getHead() or Mouse.Hit.Position
+                                for i = 1, 5 do 
+                                    if not runR then break end 
+                                    pcall(function() ev:FireServer(pos) end) 
+                                end
+                            end
+                            item.Parent = bp
+                        end
+                        task.wait(0.001)
+                    end
+                end
+            end
+            task.wait(0.001)
+        end
+    end)
+end
+
+-- ลูปทำงานปุ่มยิง
+local function loopS()
+    task.spawn(function()
+        while runS do
+            local char = LP.Character
+            if char then
+                local bp = LP:FindFirstChild("Backpack")
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if bp and hum then
+                    for _, item in ipairs(bp:GetChildren()) do
+                        if not runS then break end
+                        if isRevolver(item) then
+                            item.Parent = char
+                            local anim = hum:FindFirstChildOfClass("Animator")
+                            if anim then
+                                for _, t in ipairs(anim:GetPlayingAnimationTracks()) do t:Stop(0) end
+                            end
+                            
+                            local ev = item:FindFirstChild("ShootEvent")
+                            if ev then
+                                local pos = getHead() or Mouse.Hit.Position
+                                for i = 1, 5 do 
+                                    pcall(function() ev:FireServer(pos) end) 
+                                end
+                            end
+                            item.Parent = bp
+                        end
+                        task.wait(0.001)
+                    end
+                end
+            end
+            task.wait(0.001)
+        end
+    end)
+end
+
+-- ลบ UI เก่าทิ้งก่อนสร้างใหม่
+if CG:FindFirstChild("CombinedRevolverUI") then 
+    CG.CombinedRevolverUI:Destroy() 
+end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "CombinedRevolverUI"
+sg.ResetOnSpawn = false
+sg.Parent = CG
+
+local mf = Instance.new("Frame", sg)
+mf.Size = UDim2.new(0, 180, 0, 115)
+mf.Position = UDim2.new(0.05, 0, 0.4, 0)
+mf.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+mf.BorderSizePixel = 0
+mf.Active = true
+mf.Draggable = true
+Instance.new("UICorner", mf).CornerRadius = UDim.new(0, 10)
+
+local tweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local function makeRow(txt, posY, cb)
+    local l = Instance.new("TextLabel", mf)
+    l.Size = UDim2.new(0, 105, 0, 25)
+    l.Position = UDim2.new(0, 10, 0, posY)
+    l.Text = txt
+    l.TextColor3 = Color3.fromRGB(255, 255, 255)
+    l.TextSize = 11
+    l.Font = Enum.Font.GothamBold
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.BackgroundTransparency = 1
+
+    local bg = Instance.new("TextButton", mf)
+    bg.Size = UDim2.new(0, 50, 0, 25)
+    bg.Position = UDim2.new(1, -60, 0, posY)
+    bg.BackgroundColor3 = Color3.fromRGB(231, 76, 60)
+    bg.Text = ""
+    bg.AutoButtonColor = false
+
+    local kn = Instance.new("Frame", bg)
+    kn.Size = UDim2.new(0, 19, 0, 19)
+    kn.Position = UDim2.new(0, 3, 0.5, -9.5)
+    kn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    kn.BorderSizePixel = 0
+
+    Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
+    Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
+
+    local st = false
+    bg.MouseButton1Click:Connect(function()
+        st = not st
+        TS:Create(bg, tweenInfo, {BackgroundColor3 = st and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(231, 76, 60)}):Play()
+        TS:Create(kn, tweenInfo, {Position = st and UDim2.new(1, -22, 0.5, -9.5) or UDim2.new(0, 3, 0.5, -9.5)}):Play()
+        cb(st)
+    end)
+end
+
+makeRow("รีโหลดกระสุน", 18, function(s) runR = s if s then loopR() end end)
+makeRow("ยิงคนด้วย Revolver", 62, function(s) runS = s if s then loopS() end end)
+  
